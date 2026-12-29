@@ -3,7 +3,7 @@
 * Plugin Name: Gift Cards - Coupon Input
 * Plugin URI: https://woocommerce.com/products/gift-cards
 * Description: Mini-extension for WooCommerce Gift Cards that allows you to use the default coupon form to apply and redeem gift cards.
-* Version: 2.0.1
+* Version: 2.1.0
 * Author: WooCommerce
 * Author URI: https://woocommerce.com/
 *
@@ -11,10 +11,10 @@
 * Domain Path: /languages/
 *
 * Requires at least: 6.2
-* Tested up to: 6.6
+* Tested up to: 7.2
 *
 * WC requires at least: 8.2
-* WC tested up to: 9.1
+* WC tested up to: 11.4
 *
 * Copyright: © 2017-2024 WooCommerce.
 * License: GNU General Public License v3.0
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Main plugin class.
  *
  * @class    WC_GC_Coupon_Input
- * @version  2.0.1
+ * @version  2.1.0
  */
 class WC_GC_Coupon_Input {
 
@@ -39,7 +39,7 @@ class WC_GC_Coupon_Input {
 	 *
 	 * @var string
 	 */
-	public static $version = '2.0.1';
+	public static $version = '2.1.0';
 
 	/**
 	 * Min required GC version.
@@ -47,6 +47,13 @@ class WC_GC_Coupon_Input {
 	 * @var string
 	 */
 	public static $req_gc_version = '2.0';
+
+	/**
+	 * First Gift Cards version with this feature built in.
+	 *
+	 * @var string
+	 */
+	public static $merged_gc_version = '2.15.0';
 
 	/**
 	 * GC URL.
@@ -78,6 +85,9 @@ class WC_GC_Coupon_Input {
 	 */
 	public static function init() {
 		add_action( 'plugins_loaded', array( __CLASS__, 'load_plugin' ) );
+
+		// Declare HPOS compatibility here: newer versions of Gift Cards unhook the callback above.
+		add_action( 'before_woocommerce_init', array( __CLASS__, 'declare_hpos_compatibility' ) );
 	}
 
 	/**
@@ -90,14 +100,20 @@ class WC_GC_Coupon_Input {
 			return false;
 		}
 
+		// Entering gift card codes in the coupon field is built into Gift Cards from this version on, so there is nothing to do here.
+		if ( version_compare( WC_GC()->get_plugin_version( true ), self::$merged_gc_version ) >= 0 ) {
+			return false;
+		}
+
+		// Tell stores with an older Gift Cards that this is the last planned release.
+		add_action( 'admin_notices', array( __CLASS__, 'retirement_notice' ) );
+		add_action( 'wp_ajax_wc_gc_coupon_input_dismiss_retirement_notice', array( __CLASS__, 'dismiss_retirement_notice' ) );
+
 		// Localization.
 		add_action( 'init', array( __CLASS__, 'localize_plugin' ) );
 
 		// Declare Blocks incompatibility.
 		add_action( 'before_woocommerce_init', array( __CLASS__, 'declare_blocks_compatibility' ) );
-
-		// Declare HPOS incompatibility.
-		add_action( 'before_woocommerce_init', array( __CLASS__, 'declare_hpos_compatibility' ) );
 
 		// Remove GC native form.
 		if ( version_compare( WC_GC()->get_plugin_version( true ), '1.7.0' ) < 0 ) {
@@ -140,6 +156,53 @@ class WC_GC_Coupon_Input {
 		}
 
 		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', plugin_basename( __FILE__ ), false );
+	}
+
+	/**
+	 * Tell stores with an older Gift Cards that this is the last planned release.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return void
+	 */
+	public static function retirement_notice() {
+
+		$screen = get_current_screen();
+
+		if ( ! $screen || ! in_array( $screen->id, array_merge( array( 'plugins' ), WC_GC()->get_screen_ids() ), true ) || ! current_user_can( 'activate_plugins' ) || get_option( 'wc_gc_coupon_input_retirement_notice_dismissed' ) ) {
+			return;
+		}
+
+		/* translators: 1: version of Gift Cards, 2: URL of the documentation */
+		$notice = sprintf( __( '<strong>Entering gift card codes in the coupon field</strong> is built into <strong>Gift Cards %1$s</strong> and newer. The <strong>Gift Cards - Coupon Input</strong> plugin keeps working with your current version, but this is its last planned release. Its WordPress.org listing closes in February 2027. Keep it active until you run Gift Cards %1$s or newer and have checked that the feature works there. Then you can remove it. <a href="%2$s" target="_blank">Learn more</a>', 'woocommerce-gift-cards-coupon-input' ), self::$merged_gc_version, 'https://woocommerce.com/document/gift-cards/compatibility-and-integrations/' );
+
+		echo '<div id="wc_gc_coupon_input_retirement_notice" class="notice notice-info is-dismissible"><p>' . wp_kses_post( $notice ) . '</p></div>';
+
+		wp_print_inline_script_tag(
+			sprintf(
+				'jQuery( function( $ ) { $( "#wc_gc_coupon_input_retirement_notice" ).on( "click", ".notice-dismiss", function() { $.post( ajaxurl, { action: "wc_gc_coupon_input_dismiss_retirement_notice", security: "%s" } ); } ); } );',
+				esc_js( wp_create_nonce( 'wc_gc_coupon_input_dismiss_retirement_notice' ) )
+			)
+		);
+	}
+
+	/**
+	 * Keep the retirement notice hidden on this site.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return void
+	 */
+	public static function dismiss_retirement_notice() {
+
+		check_ajax_referer( 'wc_gc_coupon_input_dismiss_retirement_notice', 'security' );
+
+		if ( ! current_user_can( 'activate_plugins' ) ) {
+			wp_die( -1, 403 );
+		}
+
+		update_option( 'wc_gc_coupon_input_retirement_notice_dismissed', 'yes', false );
+		wp_die();
 	}
 
 	/**

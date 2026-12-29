@@ -167,6 +167,11 @@ class WC_GC_Coupon_Input {
 	 */
 	public static function retirement_notice() {
 
+		// Gift Cards stops early on an unsupported WooCommerce version, and then its screens do not exist.
+		if ( ! WC_GC()->is_plugin_initialized() ) {
+			return;
+		}
+
 		$screen = get_current_screen();
 
 		if ( ! $screen || ! in_array( $screen->id, array_merge( array( 'plugins' ), WC_GC()->get_screen_ids() ), true ) || ! current_user_can( 'activate_plugins' ) || get_option( 'wc_gc_coupon_input_retirement_notice_dismissed' ) ) {
